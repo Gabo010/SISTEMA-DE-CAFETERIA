@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from tkinter import messagebox
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
+from PIL import Image, ImageTk
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -83,25 +84,7 @@ def inicializar_base_datos():
                     FOREIGN KEY (producto_id) REFERENCES productos(id)
                 );
             """)
-            # 6. Tabla de Promociones (para ofertas por fecha o cupón) <--- AÑADIDO
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS promociones (
-                    id INTEGER PRIMARY KEY,
-                    codigo TEXT NOT NULL UNIQUE,
-                    nombre TEXT NOT NULL,
-                    tipo TEXT NOT NULL,      -- 'PORCENTAJE', 'MONTO_FIJO'
-                    valor REAL DEFAULT 0.0,  -- 0.15 para 15%, 5.00 para $5 pesos
-                    activo INTEGER DEFAULT 1
-                );
-            """)
             
-            # Insertar promoción de ejemplo
-            if cursor.execute("SELECT COUNT(*) FROM promociones").fetchone()[0] == 0:
-                cursor.execute("INSERT INTO promociones (id, codigo, nombre, tipo, valor, activo) VALUES (1, 'GRADUADO15', '15% OFF Graduado', 'PORCENTAJE', 0.15, 1)")
-                cursor.execute("INSERT INTO promociones (id, codigo, nombre, tipo, valor, activo) VALUES (2, 'MADRE50', '50% OFF Día de la Madre', 'PORCENTAJE', 0.50, 1)")
-                cursor.execute("INSERT INTO promociones (id, codigo, nombre, tipo, valor, activo) VALUES (3, 'POSTRE10', 'Descuento $10 postres', 'MONTO_FIJO', 10.00, 1)")
-                print("Promociones de prueba insertadas.")
-
             conn.commit()
             print(f"Base de datos {DB_NAME} y tablas verificadas/creadas.")
 
@@ -155,69 +138,7 @@ def numero_a_letras(num):
 # ==============================================================================
 # 2. GESTORES DE LÓGICA DE NEGOCIO (Controladores)
 # ==============================================================================
-class GestorPromociones:
-    """Clase para manejar la administración y aplicación de cupones."""
 
-    def __init__(self, db_name=DB_NAME):
-        self.db_name = db_name
-
-    def __conectar(self):
-        return crear_conexion(self.db_name)
-
-    def obtener_promociones_admin(self):
-        """Retorna todas las promociones para la vista administrativa."""
-        conn = self.__conectar()
-        if conn is None: return []
-
-        sql = "SELECT id, codigo, nombre, tipo, valor FROM promociones ORDER BY id"
-        try:
-            cursor = conn.execute(sql)
-            return cursor.fetchall()
-        except sqlite3.Error as e:
-            messagebox.showerror("Error DB", f"Error al obtener promociones: {e}")
-            return []
-        finally:
-            conn.close()
-
-    def agregar_promocion(self, codigo, nombre, tipo, valor):
-        """Registra un nuevo cupón."""
-        conn = self.__conectar()
-        if conn is None: return False
-
-        sql = "INSERT INTO promociones (codigo, nombre, tipo, valor, activo) VALUES (?, ?, ?, ?, 1)"
-        try:
-            conn.execute(sql, (codigo, nombre, tipo, valor))
-            conn.commit()
-            return True
-        except sqlite3.IntegrityError:
-            messagebox.showerror("Error", "El código de promoción ya existe.")
-            return False
-        except sqlite3.Error as e:
-            messagebox.showerror("Error DB", f"No se pudo agregar la promoción: {e}")
-            return False
-        finally:
-            conn.close()
-
-    def obtener_promocion_activa(self, codigo):
-        """Busca una promoción activa por su código para aplicación en TPV."""
-        conn = self.__conectar()
-        if conn is None: return None
-
-        # Para simplificar, no usamos las fechas de inicio/fin, solo el código y el estado activo.
-        sql = "SELECT nombre, tipo, valor FROM promociones WHERE codigo = ? AND activo = 1"
-        try:
-            cursor = conn.execute(sql, (codigo,))
-            promo = cursor.fetchone()
-            
-            if promo:
-                return {'nombre': promo[0], 'tipo': promo[1], 'valor': promo[2]}
-            return None
-        except sqlite3.Error as e:
-            print(f"Error al buscar promoción: {e}")
-            return None
-        finally:
-            conn.close()
-            
 class GestorEmpleados:
     """Clase para manejar las operaciones relacionadas con empleados, autenticación, y gestión CRUD."""
 
@@ -946,25 +867,47 @@ class LoginFrame(ctk.CTk):
         super().__init__()
         self.title("Iniciar Sesión - GPCafé")
         self.geometry("300x350")
-        self.resizable(False, False)
         
+        # --- CONFIGURACIÓN DEL FONDO DE PANTALLA EN LOGIN ---
+        try:
+            self.bg_image_path = "imagengpcafe xd.jpg" 
+            self.bg_image = Image.open(self.bg_image_path).resize((300, 350))
+            self.bg_photo = ctk.CTkImage(self.bg_image, size=(300, 350))
+            
+            # El label de fondo cubre toda la ventana de login
+            self.bg_label = ctk.CTkLabel(self, text="", image=self.bg_photo)
+            self.bg_label.grid(row=0, column=0, rowspan=6, sticky="nsew") 
+            self.bg_label.lower() 
+            
+        except FileNotFoundError:
+            self.configure(fg_color="gray20") 
+        except Exception:
+             self.configure(fg_color="gray20") 
+
         self.gestor_empleados = GestorEmpleados()
         
-        self.grid_rowconfigure((0, 1, 2, 3), weight=1)
+        self.grid_rowconfigure((0, 1, 2, 3, 4, 5), weight=1)
         self.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(self, text="INICIAR SESIÓN", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, pady=(40, 20))
+        # Hacemos el frame del login semitransparente para ver el fondo
+        login_content_frame = ctk.CTkFrame(self, fg_color=("white", "transparent")) 
+        login_content_frame.grid(row=0, column=0, rowspan=6, sticky="nsew")
+        login_content_frame.grid_columnconfigure(0, weight=1)
+        login_content_frame.grid_rowconfigure((0, 1, 2, 3, 4, 5), weight=1)
 
-        ctk.CTkLabel(self, text="ID de Empleado:").grid(row=1, column=0, sticky="sw", padx=40)
-        self.id_entry = ctk.CTkEntry(self, width=200)
+
+        ctk.CTkLabel(login_content_frame, text="INICIAR SESIÓN", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, pady=(40, 20))
+
+        ctk.CTkLabel(login_content_frame, text="ID de Empleado:").grid(row=1, column=0, sticky="sw", padx=40)
+        self.id_entry = ctk.CTkEntry(login_content_frame, width=200)
         self.id_entry.grid(row=2, column=0, pady=(0, 10))
 
-        ctk.CTkLabel(self, text="Contraseña:").grid(row=3, column=0, sticky="sw", padx=40)
-        self.pass_entry = ctk.CTkEntry(self, width=200, show="*")
+        ctk.CTkLabel(login_content_frame, text="Contraseña:").grid(row=3, column=0, sticky="sw", padx=40)
+        self.pass_entry = ctk.CTkEntry(login_content_frame, width=200, show="*")
         self.pass_entry.grid(row=4, column=0, pady=(0, 20))
         self.pass_entry.bind('<Return>', lambda event: self.intentar_login())
         
-        ctk.CTkButton(self, text="Acceder", command=self.intentar_login).grid(row=5, column=0, pady=10)
+        ctk.CTkButton(login_content_frame, text="Acceder", command=self.intentar_login).grid(row=5, column=0, pady=10)
         
     def intentar_login(self):
         """Intenta autenticar al empleado y abrir la aplicación principal."""
@@ -983,7 +926,6 @@ class LoginFrame(ctk.CTk):
             app.mainloop()
         else:
             messagebox.showerror("Error", "ID o Contraseña incorrectos.")
-
 
 class EmpleadosFrame(ctk.CTkFrame):
     """Frame dedicado a la gestión CRUD de Empleados (Dar de alta/baja, Editar turno)."""
@@ -1358,16 +1300,13 @@ class VentasTPVFrame(ctk.CTkFrame):
         super().__init__(master)
         self.gestor_ventas = GestorVentas()
         self.gestor_productos = GestorProductos()
-        self.gestor_clientes = GestorClientes()
-        self.gestor_promociones = GestorPromociones() # <-- NUEVO: Gestor de Promociones
+        self.gestor_clientes = GestorClientes() # <-- GESTOR CLIENTES
         self.empleado = empleado 
         self.productos_en_menu = {} 
         self.productos_en_carrito = {} 
         self.ultima_venta_id = None 
-        
         self.cliente_lealtad_actual = None # Almacena el ID/info del cliente
-        self.descuento_cumple_rate = 0.0 # Descuento por cumpleaños (0% por defecto)
-        self.promo_aplicada = None # Código de cupón aplicado (Diccionario)
+        self.descuento_aplicado = 0.0 # Almacena el % de descuento (0% por defecto)
         
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=1)
@@ -1379,9 +1318,9 @@ class VentasTPVFrame(ctk.CTkFrame):
         ctk.CTkLabel(self.menu_frame, text="MENÚ DE CAFETERÍA", 
                      font=ctk.CTkFont(size=18, weight="bold")).pack(pady=10)
         
-        # Panel de Búsqueda de Cliente (Lealtad)
+        # Panel de Búsqueda y Lealtad (Busqueda por Nombre)
         self.lealtad_frame = ctk.CTkFrame(self.menu_frame)
-        self.lealtad_frame.pack(pady=5, fill="x", padx=5)
+        self.lealtad_frame.pack(pady=10, fill="x", padx=5)
         
         ctk.CTkLabel(self.lealtad_frame, text="Buscar Cliente (Nombre):").pack(side="left", padx=(5, 0))
         self.entry_cliente_nombre = ctk.CTkEntry(self.lealtad_frame, width=150)
@@ -1390,17 +1329,6 @@ class VentasTPVFrame(ctk.CTkFrame):
         
         self.lbl_lealtad_info = ctk.CTkLabel(self.lealtad_frame, text="Cliente: N/A", text_color="yellow")
         self.lbl_lealtad_info.pack(side="left", padx=10)
-
-        # Panel de Cupones (AÑADIDO)
-        self.cupon_frame = ctk.CTkFrame(self.menu_frame)
-        self.cupon_frame.pack(pady=5, fill="x", padx=5)
-        
-        ctk.CTkLabel(self.cupon_frame, text="Código Cupón:").pack(side="left", padx=(5, 0))
-        self.entry_cupon = ctk.CTkEntry(self.cupon_frame, width=100)
-        self.entry_cupon.pack(side="left", padx=5)
-        ctk.CTkButton(self.cupon_frame, text="Aplicar", command=self.procesar_cupon).pack(side="left", padx=5)
-        selfk.lbl_cupon_info = ctk.CTkLabel(self.cupon_frame, text="Cupón: N/A", text_color="yellow")
-        self.lbl_cupon_info.pack(side="left", padx=10)
 
 
         self.menu_scroll_frame = ctk.CTkScrollableFrame(self.menu_frame, label_text="Productos Disponibles")
@@ -1466,58 +1394,25 @@ class VentasTPVFrame(ctk.CTkFrame):
         nombre_busqueda = self.entry_cliente_nombre.get()
         if not nombre_busqueda:
             messagebox.showwarning("Búsqueda", "Ingresa al menos parte del nombre del cliente.")
-            self.cliente_lealtad_actual = None
-            self.descuento_cumple_rate = 0.0
-            self.lbl_lealtad_info.configure(text="Cliente: N/A", text_color="yellow")
-            self.calcular_total()
             return
 
-        cliente_match = self.gestor_clientes.buscar_cliente_por_nombre(nombre_busqueda)
+        cliente = self.gestor_clientes.buscar_cliente_por_nombre(nombre_busqueda)
         
-        if cliente_match: 
-            cliente = cliente_match[0]
-            self.cliente_lealtad_actual = cliente
-            self.descuento_cumple_rate = 0.0 
+        if cliente and cliente[0]: # Si regresa el primer cliente coincidente
+            self.cliente_lealtad_actual = cliente[0]
+            self.descuento_aplicado = 0.0
             
-            if cliente['descuento_cumple']:
-                self.descuento_cumple_rate = 0.10 # 10% de descuento por cumpleaños
-                self.lbl_lealtad_info.configure(text=f"Cliente: {cliente['nombre']} (🥳 ¡CUMPLEAÑOS! 10% OFF)", text_color="lightgreen")
+            if cliente[0]['descuento_cumple']:
+                self.descuento_aplicado = 0.10 # 10% de descuento por cumpleaños
+                self.lbl_lealtad_info.configure(text=f"Cliente: {cliente[0]['nombre']} (🥳 ¡CUMPLEAÑOS! 10% OFF)", text_color="lightgreen")
             else:
-                self.lbl_lealtad_info.configure(text=f"Cliente: {cliente['nombre']} (Leal)", text_color="yellow")
+                self.lbl_lealtad_info.configure(text=f"Cliente: {cliente[0]['nombre']} (Leal)", text_color="yellow")
                 
         else:
             self.cliente_lealtad_actual = None
-            self.descuento_cumple_rate = 0.0
+            self.descuento_aplicado = 0.0
             self.lbl_lealtad_info.configure(text="Cliente: No Encontrado", text_color="red")
-            
-        # Al buscar nuevo cliente, se reinicia el cupón general para que solo un descuento aplique
-        self.cupon_aplicado = None
-        self.lbl_cupon_info.configure(text="Cupón: N/A", text_color="yellow")
-        self.entry_cupon.delete(0, 'end')
-
-        self.calcular_total()
-
-
-    def procesar_cupon(self):
-        """Procesa el código de cupón ingresado y aplica el descuento o promoción."""
-        codigo = self.entry_cupon.get().upper()
-        if not codigo:
-            self.cupon_aplicado = None
-            self.lbl_cupon_info.configure(text="Cupón: N/A", text_color="yellow")
-            self.calcular_total()
-            return
-
-        promo = self.gestor_promociones.obtener_promocion(codigo)
-
-        if promo:
-            self.cupon_aplicado = promo
-            self.lbl_cupon_info.configure(text=f"Cupón: {promo['codigo']} ({promo['nombre']})", text_color="lightgreen")
-        else:
-            self.cupon_aplicado = None
-            self.lbl_cupon_info.configure(text="Cupón: INVÁLIDO/VENCIDO", text_color="red")
-            messagebox.showwarning("Error de Cupón", "El código de cupón ingresado no es válido o ha expirado.")
         
-        # Recalcular total inmediatamente
         self.calcular_total()
 
 
@@ -1599,35 +1494,10 @@ class VentasTPVFrame(ctk.CTkFrame):
         """Calcula el total de la compra, aplicando el descuento si existe."""
         subtotal_venta = sum(data['precio'] * data['cantidad'] for data in self.productos_en_carrito.values())
         
-        # --- LÓGICA DE DESCUENTO ---
-        descuento_final = 0.0
+        total_descuento = subtotal_venta * self.descuento_aplicado
+        total_final = subtotal_venta - total_descuento
         
-        # 1. Aplicar Descuento de Cumpleaños (Porcentaje fijo)
-        # Se aplica solo si no hay cupón general aplicado o si el descuento de cumpleaños es mayor
-        descuento_cumpleanos = subtotal_venta * self.descuento_cumple_rate
-        descuento_final = max(descuento_final, descuento_cumpleanos)
-        
-        # 2. Aplicar Descuento por Cupón (Si existe y es más ventajoso)
-        if self.cupon_aplicado:
-            promo = self.cupon_aplicado
-            
-            if promo['tipo'] == 'PORCENTAJE':
-                descuento_cupon = subtotal_venta * promo['valor']
-                # Se aplica el MAYOR descuento: cumpleaños o cupón
-                descuento_final = max(descuento_final, descuento_cupon) 
-                
-            elif promo['tipo'] == 'MONTO_FIJO':
-                # Se suma al descuento ya calculado (o se aplica directamente si el cumpleaños es 0)
-                descuento_final += promo['valor']
-                
-            # Nota: Los descuentos de "Item Gratis" (Día de la Madre, Graduados)
-            # deberían ser aplicados por el empleado usando un código de cupón
-            # que refleje el valor descontado (como el 50% de descuento en el ejemplo MADRE50).
-
-        total_final = subtotal_venta - descuento_final
-        if total_final < 0: total_final = 0.0 
-        
-        self.total_var.set(f"Total: ${total_final:.2f} (Desc: ${descuento_final:.2f})")
+        self.total_var.set(f"Total: ${total_final:.2f} (Desc: ${total_descuento:.2f})")
         return total_final
 
     
@@ -1764,6 +1634,7 @@ class VentasTPVFrame(ctk.CTkFrame):
             dialog.destroy()
 
         ctk.CTkButton(dialog, text="Generar y Descargar Factura", command=procesar).pack(pady=20)
+
 
 class GestorReportes:
     """Clase para generar reportes de ventas (diarias - semanales)."""
@@ -2224,118 +2095,6 @@ class ClientesFrame(ctk.CTkFrame):
             self.entry_email.delete(0, 'end')
             self.entry_nacimiento.delete(0, 'end')
 
-class PromocionesFrame(ctk.CTkFrame):
-    """Frame dedicado a la gestión de Promociones (Solo Admin)."""
-    
-    def __init__(self, master):
-        super().__init__(master)
-        self.gestor = GestorPromociones()
-        self.gestor_productos = GestorProductos() # Necesario para mostrar productos disponibles
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
-
-        ctk.CTkLabel(self, text="🎁 GESTIÓN DE CUPONES Y PROMOCIONES", 
-                     font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=20, pady=10, sticky="w")
-        
-        # --- Contenedor de Formulario de Alta de Cupón ---
-        self.form_frame = ctk.CTkFrame(self)
-        self.form_frame.grid(row=0, column=0, padx=10, pady=(60, 10), sticky="ew")
-        self.form_frame.grid_columnconfigure((1, 3, 5), weight=1)
-        
-        # Campos
-        ctk.CTkLabel(self.form_frame, text="Código:").grid(row=0, column=0, padx=5, pady=5, sticky="w")
-        self.entry_codigo = ctk.CTkEntry(self.form_frame, width=120)
-        self.entry_codigo.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
-
-        ctk.CTkLabel(self.form_frame, text="Nombre Promoción:").grid(row=0, column=2, padx=5, pady=5, sticky="w")
-        self.entry_nombre = ctk.CTkEntry(self.form_frame, width=200)
-        self.entry_nombre.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
-        
-        ctk.CTkLabel(self.form_frame, text="Tipo:").grid(row=1, column=0, padx=5, pady=5, sticky="w")
-        self.option_tipo = ctk.CTkOptionMenu(self.form_frame, values=["PORCENTAJE", "MONTO_FIJO"])
-        self.option_tipo.grid(row=1, column=1, padx=5, pady=5, sticky="ew")
-        
-        ctk.CTkLabel(self.form_frame, text="Valor (0.15/10.00):").grid(row=1, column=2, padx=5, pady=5, sticky="w")
-        self.entry_valor = ctk.CTkEntry(self.form_frame, width=100)
-        self.entry_valor.grid(row=1, column=3, padx=5, pady=5, sticky="ew")
-        
-        ctk.CTkButton(self.form_frame, text="➕ Agregar Cupón", command=self.agregar_promocion).grid(row=0, column=4, rowspan=2, padx=10, pady=5, sticky="nsew")
-
-
-        # --- Contenedor de la Tabla de Promociones ---
-        self.table_frame = ctk.CTkFrame(self)
-        self.table_frame.grid(row=1, column=0, padx=10, pady=(10, 10), sticky="nsew")
-        self.table_frame.grid_columnconfigure(0, weight=1)
-        self.table_frame.grid_rowconfigure(0, weight=1)
-        
-        self._set_treeview_style()
-        self.tree = self._crear_treeview(self.table_frame)
-        self.tree.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
-        
-        scrollbar = ctk.CTkScrollbar(self.table_frame, command=self.tree.yview)
-        scrollbar.grid(row=0, column=1, sticky="ns")
-        self.tree.configure(yscrollcommand=scrollbar.set)
-        
-        self.cargar_promociones()
-        
-    def _set_treeview_style(self):
-        style = ttk.Style()
-        style.theme_use("default")
-        style.configure("Treeview", background="#2A2D2E", foreground="#DCE4EE", fieldbackground="#2A2D2E", bordercolor="#2A2D2E")
-        style.map('Treeview', background=[('selected', '#1F6AA5')])
-
-    def _crear_treeview(self, parent_frame):
-        columns = ("ID", "Código", "Nombre", "Tipo", "Valor")
-        tree = ttk.Treeview(parent_frame, columns=columns, show="headings", height=10)
-        tree.heading("ID", text="ID", anchor="center")
-        tree.heading("Código", text="Código", anchor="w")
-        tree.heading("Nombre", text="Nombre", anchor="w")
-        tree.heading("Tipo", text="Tipo", anchor="center")
-        tree.heading("Valor", text="Valor", anchor="e")
-        
-        tree.column("ID", width=50, stretch=False, anchor="center")
-        tree.column("Código", width=100, stretch=False, anchor="w")
-        tree.column("Tipo", width=100, stretch=False, anchor="center")
-        tree.column("Valor", width=80, stretch=False, anchor="e")
-        return tree
-
-    def cargar_promociones(self):
-        """Consulta y muestra todos las promociones en la tabla."""
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-            
-        promos = self.gestor.obtener_promociones_admin()
-        for p in promos:
-            # p: (id, nombre, tipo, valor, fecha_inicio, fecha_fin)
-            valor_display = f"{p[3]*100:.0f}%" if p[2] == 'PORCENTAJE' else f"${p[3]:.2f}"
-            self.tree.insert("", "end", values=(p[0], p[1], p[2], p[3], valor_display))
-            
-    def agregar_promocion(self):
-        """Recoge datos del formulario y registra un nuevo cupón."""
-        codigo = self.entry_codigo.get().upper()
-        nombre = self.entry_nombre.get()
-        tipo = self.option_tipo.get()
-        
-        try:
-            valor = float(self.entry_valor.get())
-            if tipo == 'PORCENTAJE' and (valor < 0 or valor > 1):
-                 messagebox.showerror("Error de Valor", "El valor % debe estar entre 0 y 1 (ej: 0.15).")
-                 return
-        except ValueError:
-            messagebox.showerror("Error de Entrada", "El valor debe ser un número válido.")
-            return
-
-        if not codigo or not nombre:
-            messagebox.showwarning("Datos Incompletos", "Código y Nombre son obligatorios.")
-            return
-
-        if self.gestor.agregar_promocion(codigo, nombre, tipo, valor):
-            messagebox.showinfo("Éxito", f"Cupón '{codigo}' agregado con éxito.")
-            self.cargar_promociones()
-            self.entry_codigo.delete(0, 'end')
-            self.entry_nombre.delete(0, 'end')
-            self.entry_valor.delete(0, 'end')
-            
 class InventarioFrame(ctk.CTkFrame):
     """Frame dedicado a la gestión de Inventario (Registro y Control del Stock)."""
     
@@ -2565,16 +2324,13 @@ class VentasTPVFrame(ctk.CTkFrame):
         super().__init__(master)
         self.gestor_ventas = GestorVentas()
         self.gestor_productos = GestorProductos()
-        self.gestor_clientes = GestorClientes()
-        self.gestor_promociones = GestorPromociones() # <-- NUEVO: Gestor de Promociones
+        self.gestor_clientes = GestorClientes() # <-- GESTOR CLIENTES
         self.empleado = empleado 
         self.productos_en_menu = {} 
         self.productos_en_carrito = {} 
         self.ultima_venta_id = None 
-        
         self.cliente_lealtad_actual = None 
-        self.descuento_cumple_rate = 0.0 # Descuento por cumpleaños (10%)
-        self.promo_aplicada = None # Código de cupón aplicado (Diccionario)
+        self.descuento_aplicado = 0.0 
         
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=1)
@@ -2586,28 +2342,17 @@ class VentasTPVFrame(ctk.CTkFrame):
         ctk.CTkLabel(self.menu_frame, text="MENÚ DE CAFETERÍA", 
                      font=ctk.CTkFont(size=18, weight="bold")).pack(pady=10)
         
-        # Panel de Búsqueda de Cliente (Lealtad)
+        # Panel de Búsqueda y Lealtad
         self.lealtad_frame = ctk.CTkFrame(self.menu_frame)
-        self.lealtad_frame.pack(pady=5, fill="x", padx=5)
+        self.lealtad_frame.pack(pady=10, fill="x", padx=5)
         
         ctk.CTkLabel(self.lealtad_frame, text="Buscar Cliente (Nombre):").pack(side="left", padx=(5, 0))
         self.entry_cliente_nombre = ctk.CTkEntry(self.lealtad_frame, width=150)
         self.entry_cliente_nombre.pack(side="left", padx=5)
-        ctk.CTkButton(self.lealtad_frame, text="Buscar", command=self.buscar_cliente).pack(side="left", padx=5)
+        ctk.CTkButton(self.lealtad_frame, text="Buscar", command=self.buscar_cliente).pack(side="left", padx=5) # <--- EL BOTÓN LLAMA AL MÉTODO DENTRO DE LA CLASE
         
         self.lbl_lealtad_info = ctk.CTkLabel(self.lealtad_frame, text="Cliente: N/A", text_color="yellow")
         self.lbl_lealtad_info.pack(side="left", padx=10)
-
-        # Panel de Cupones (AÑADIDO)
-        self.cupon_frame = ctk.CTkFrame(self.menu_frame)
-        self.cupon_frame.pack(pady=5, fill="x", padx=5)
-        
-        ctk.CTkLabel(self.cupon_frame, text="Código Cupón:").pack(side="left", padx=(5, 0))
-        self.entry_cupon = ctk.CTkEntry(self.cupon_frame, width=100)
-        self.entry_cupon.pack(side="left", padx=5)
-        ctk.CTkButton(self.cupon_frame, text="Aplicar", command=self.procesar_cupon).pack(side="left", padx=5)
-        self.lbl_cupon_info = ctk.CTkLabel(self.cupon_frame, text="Cupón: N/A", text_color="yellow")
-        self.lbl_cupon_info.pack(side="left", padx=10)
 
 
         self.menu_scroll_frame = ctk.CTkScrollableFrame(self.menu_frame, label_text="Productos Disponibles")
@@ -2674,58 +2419,43 @@ class VentasTPVFrame(ctk.CTkFrame):
         if not nombre_busqueda:
             messagebox.showwarning("Búsqueda", "Ingresa al menos parte del nombre del cliente.")
             self.cliente_lealtad_actual = None
-            self.descuento_cumple_rate = 0.0
+            self.descuento_aplicado = 0.0
             self.lbl_lealtad_info.configure(text="Cliente: N/A", text_color="yellow")
             self.calcular_total()
             return
 
-        cliente_match = self.gestor_clientes.buscar_cliente_por_nombre(nombre_busqueda)
+        # CLAVE: Ahora esperamos un solo diccionario o None.
+        cliente = self.gestor_clientes.buscar_cliente_por_nombre(nombre_busqueda)
         
-        if cliente_match: 
-            cliente = cliente_match[0]
+        if cliente: 
+            # Si el cliente fue encontrado
             self.cliente_lealtad_actual = cliente
-            self.descuento_cumple_rate = 0.0 
+            self.descuento_aplicado = 0.0
             
             if cliente['descuento_cumple']:
-                self.descuento_cumple_rate = 0.10 # 10% de descuento por cumpleaños
+                self.descuento_aplicado = 0.10 # 10% de descuento por cumpleaños
                 self.lbl_lealtad_info.configure(text=f"Cliente: {cliente['nombre']} (🥳 ¡CUMPLEAÑOS! 10% OFF)", text_color="lightgreen")
             else:
                 self.lbl_lealtad_info.configure(text=f"Cliente: {cliente['nombre']} (Leal)", text_color="yellow")
                 
         else:
             self.cliente_lealtad_actual = None
-            self.descuento_cumple_rate = 0.0
+            self.descuento_aplicado = 0.0
             self.lbl_lealtad_info.configure(text="Cliente: No Encontrado", text_color="red")
-            
-        # Reiniciar cupón ya que el descuento total cambia si el cliente cambia
-        self.promo_aplicada = None
-        self.lbl_cupon_info.configure(text="Cupón: N/A", text_color="yellow")
-        self.entry_cupon.delete(0, 'end')
-
-        self.calcular_total()
-
-
-    def procesar_cupon(self):
-        """Procesa el código de cupón ingresado y aplica el descuento o promoción."""
-        codigo = self.entry_cupon.get().upper()
-        if not codigo:
-            self.promo_aplicada = None
-            self.lbl_cupon_info.configure(text="Cupón: N/A", text_color="yellow")
-            self.calcular_total()
-            return
-
-        promo = self.gestor_promociones.obtener_promocion_activa(codigo)
-
-        if promo:
-            self.promo_aplicada = promo
-            self.lbl_cupon_info.configure(text=f"Cupón: {promo['codigo']} ({promo['nombre']})", text_color="lightgreen")
-        else:
-            self.promo_aplicada = None
-            self.lbl_cupon_info.configure(text="Cupón: INVÁLIDO/VENCIDO", text_color="red")
-            messagebox.showwarning("Error de Cupón", "El código de cupón ingresado no es válido o ha expirado.")
         
-        # Recalcular total inmediatamente
+        # Recalcular total inmediatamente para aplicar o quitar el descuento
         self.calcular_total()
+
+
+    def calcular_total(self):
+        """Calcula el total de la compra, aplicando el descuento si existe."""
+        subtotal_venta = sum(data['precio'] * data['cantidad'] for data in self.productos_en_carrito.values())
+        
+        total_descuento = subtotal_venta * self.descuento_aplicado
+        total_final = subtotal_venta - total_descuento
+        
+        self.total_var.set(f"Total: ${total_final:.2f} (Desc: ${total_descuento:.2f})")
+        return total_final
 
 
     def cargar_menu(self):
@@ -2767,7 +2497,7 @@ class VentasTPVFrame(ctk.CTkFrame):
                 }
             self.actualizar_carrito_vista()
             self.calcular_total()
-            self.btn_factura.grid_remove() # Ocultar factura al añadir algo nuevo
+            self.btn_factura.grid_remove() 
         else:
             messagebox.showwarning("Stock Insuficiente", f"No hay más stock de {producto['nombre']} disponible.")
             
@@ -2787,7 +2517,7 @@ class VentasTPVFrame(ctk.CTkFrame):
                 
                 self.actualizar_carrito_vista()
                 self.calcular_total()
-                self.btn_factura.grid_remove() # Ocultar factura al editar carrito
+                self.btn_factura.grid_remove() 
         else:
             messagebox.showinfo("Selección Requerida", "Por favor, selecciona un producto del carrito para eliminar.")
 
@@ -2806,31 +2536,10 @@ class VentasTPVFrame(ctk.CTkFrame):
         """Calcula el total de la compra, aplicando el descuento si existe."""
         subtotal_venta = sum(data['precio'] * data['cantidad'] for data in self.productos_en_carrito.values())
         
-        # --- LÓGICA DE DESCUENTO ---
-        descuento_final = 0.0
+        total_descuento = subtotal_venta * self.descuento_aplicado
+        total_final = subtotal_venta - total_descuento
         
-        # 1. Aplicar Descuento de Cumpleaños (Prioridad 1)
-        descuento_cumpleanos = subtotal_venta * self.descuento_cumple_rate
-        descuento_final = max(descuento_final, descuento_cumpleanos)
-        
-        # 2. Aplicar Descuento por Cupón (Prioridad 2)
-        if self.promo_aplicada:
-            promo = self.promo_aplicada
-            
-            if promo['tipo'] == 'PORCENTAJE':
-                descuento_cupon = subtotal_venta * promo['valor']
-                # Se aplica el MAYOR descuento: cumpleaños O cupón (No se suman)
-                descuento_final = max(descuento_final, descuento_cupon) 
-                
-            elif promo['tipo'] == 'MONTO_FIJO':
-                # El monto fijo se suma al descuento ya encontrado (o aplica directamente si el % es 0)
-                descuento_final += promo['valor'] 
-                
-
-        total_final = subtotal_venta - descuento_final
-        if total_final < 0: total_final = 0.0 
-        
-        self.total_var.set(f"Total: ${total_final:.2f} (Desc: ${descuento_final:.2f})")
+        self.total_var.set(f"Total: ${total_final:.2f} (Desc: ${total_descuento:.2f})")
         return total_final
 
     
@@ -3137,6 +2846,27 @@ class App(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
         
+        # --- CONFIGURACIÓN DEL FONDO DE PANTALLA ---
+        try:
+            # 1. Cargar y redimensionar la imagen (El tamaño de la ventana es 1100x650)
+            self.bg_image_path = "imagengpcafe.jpg" # <--- RUTA DE TU IMAGEN
+            self.bg_image = Image.open(self.bg_image_path).resize((1100, 650)) 
+            self.bg_photo = ctk.CTkImage(self.bg_image, size=(1100, 650))
+            
+            # 2. Crear un Label que sirva de fondo
+            self.bg_label = ctk.CTkLabel(self, text="", image=self.bg_photo)
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew") # Cubre toda la ventana
+
+        except FileNotFoundError:
+            messagebox.showwarning("Error de Imagen", "No se encontró el archivo de imagen. Usando color sólido.")
+            self.bg_label = ctk.CTkLabel(self, text="", fg_color="gray20")
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        except Exception as e:
+            messagebox.showerror("Error", f"Error al cargar imagen de fondo: {e}")
+            self.bg_label = ctk.CTkLabel(self, text="", fg_color="gray20")
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew")
+
+
         # --- 1. Inicializar los Frames (Módulos) ---
         self.inventario_frame = InventarioFrame(self)
         self.ventas_frame = VentasTPVFrame(self, self.empleado_actual)
@@ -3145,12 +2875,13 @@ class App(ctk.CTk):
         self.clientes_frame = ClientesFrame(self) 
         self.current_frame = None 
 
-        # --- 2. Creación del Panel de Navegación Lateral ---
+        # --- 2. Creación del Panel de Navegación Lateral (Columna 0) ---
         self.navigation_frame = ctk.CTkFrame(self, corner_radius=0)
         self.navigation_frame.grid(row=0, column=0, sticky="nsew")
+        self.navigation_frame.lift() # Aseguramos que la barra de navegación esté sobre el fondo
         self.navigation_frame.grid_rowconfigure(8, weight=1)
 
-        ctk.CTkLabel(self.navigation_frame, text="GPCafé System",
+        ctk.CTkLabel(self.navigation_frame, text="Sistema GPCafé",
                      font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=20, pady=20)
 
         # Creación de BOTONES
@@ -3171,30 +2902,32 @@ class App(ctk.CTk):
         self.btn_ventas.grid(row=current_row, column=0, sticky="ew")
         current_row += 1
 
-        # 2c. Botón de Reportes (TODOS) <--- CAMBIO APLICADO AQUÍ
+        # 2c. Botón de Reportes (TODOS) 
         self.btn_reportes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                             text="📊 Reportes Diarios", anchor="w", command=lambda: self.select_frame_by_name("reportes"))
         self.btn_reportes.grid(row=current_row, column=0, sticky="ew")
         current_row += 1
         
-        # 2d. Botón de Gestión de Empleados (Solo Admin)
+        # 2d. Botón de GESTIÓN DE CLIENTES (TODOS)
+        self.btn_clientes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
+                                            text="👥 Gestión Clientes", anchor="w", command=lambda: self.select_frame_by_name("clientes"))
+        self.btn_clientes.grid(row=current_row, column=0, sticky="ew")
+        current_row += 1
+        
+        # 2e. Botón de Gestión de Empleados (Solo Admin)
         if self.es_administrador:
             self.btn_empleados = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                                 text="👤 Gestión Empleados", anchor="w", command=lambda: self.select_frame_by_name("empleados"))
             self.btn_empleados.grid(row=current_row, column=0, sticky="ew")
             current_row += 1
             
-        # 2e. Botón de GESTIÓN DE CLIENTES (TODOS)
-        self.btn_clientes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
-                                            text="👥 Gestión Clientes", anchor="w", command=lambda: self.select_frame_by_name("clientes"))
-        self.btn_clientes.grid(row=current_row, column=0, sticky="ew")
-        current_row += 1
-        
+    
+            
         # 3. Botón de Cerrar Sesión
         self.btn_logout = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                          text="🚪 Cerrar Sesión", anchor="w", fg_color="gray60",
                                          command=self.logout)
-        self.btn_logout.grid(row=7, column=0, sticky="ew", pady=(20, 10))
+        self.btn_logout.grid(row=8, column=0, sticky="ew", pady=(20, 10))
 
 
         # Llamada de Inicialización Retrasada
@@ -3221,14 +2954,16 @@ class App(ctk.CTk):
         if hasattr(self, 'btn_empleados'):
             self.btn_empleados.configure(fg_color=("gray75", "gray25") if name == "empleados" else "transparent")
             
-        self.btn_reportes.configure(fg_color=("gray75", "gray25") if name == "reportes" else "transparent") # <--- YA NO NECESITA IF
+        if hasattr(self, 'btn_promociones'):
+            self.btn_promociones.configure(fg_color=("gray75", "gray25") if name == "promociones" else "transparent")
             
+        self.btn_reportes.configure(fg_color=("gray75", "gray25") if name == "reportes" else "transparent") 
         self.btn_ventas.configure(fg_color=("gray75", "gray25") if name == "ventas" else "transparent")
         self.btn_clientes.configure(fg_color=("gray75", "gray25") if name == "clientes" else "transparent") 
         
         if self.current_frame: self.current_frame.grid_forget()
-
-        # 2. Lógica de Frames
+        
+        # 2. Lógica de Frames y Acceso
         if name == "inventario":
             if not self.es_administrador: 
                 messagebox.showerror("Acceso Denegado", "No tienes permisos de administrador.")
@@ -3241,7 +2976,7 @@ class App(ctk.CTk):
             self.current_frame = self.ventas_frame
             self.ventas_frame.cargar_menu() 
             
-        elif name == "reportes": # <--- YA NO NECESITA RESTRICCIÓN DE ADMIN
+        elif name == "reportes": 
             self.current_frame = self.reportes_frame
             
         elif name == "empleados":
@@ -3251,6 +2986,14 @@ class App(ctk.CTk):
                 return
             self.current_frame = self.empleados_frame
             self.empleados_frame.cargar_empleados()
+
+        elif name == "promociones":
+            if not self.es_administrador: 
+                messagebox.showerror("Acceso Denegado", "No tienes permisos de administrador.")
+                self.select_frame_by_name("ventas")
+                return
+            self.current_frame = self.promociones_frame
+            # OMITIMOS .cargar_promociones() para evitar el error DB al inicio si la DB no fue borrada
             
         elif name == "clientes": 
             self.current_frame = self.clientes_frame
@@ -3258,8 +3001,10 @@ class App(ctk.CTk):
             
         else: 
              return
-            
+        
+        # Coloca el frame del módulo ENCIMA del fondo
         self.current_frame.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
+        self.current_frame.lift() # Asegura que esté en primer plano
 
 
 if __name__ == "__main__":
