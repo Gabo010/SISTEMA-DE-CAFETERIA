@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from tkinter import messagebox
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
+from PIL import Image, ImageTk
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -866,25 +867,47 @@ class LoginFrame(ctk.CTk):
         super().__init__()
         self.title("Iniciar Sesión - GPCafé")
         self.geometry("300x350")
-        self.resizable(False, False)
         
+        # --- CONFIGURACIÓN DEL FONDO DE PANTALLA EN LOGIN ---
+        try:
+            self.bg_image_path = "imagengpcafe xd.jpg" 
+            self.bg_image = Image.open(self.bg_image_path).resize((300, 350))
+            self.bg_photo = ctk.CTkImage(self.bg_image, size=(300, 350))
+            
+            # El label de fondo cubre toda la ventana de login
+            self.bg_label = ctk.CTkLabel(self, text="", image=self.bg_photo)
+            self.bg_label.grid(row=0, column=0, rowspan=6, sticky="nsew") 
+            self.bg_label.lower() 
+            
+        except FileNotFoundError:
+            self.configure(fg_color="gray20") 
+        except Exception:
+             self.configure(fg_color="gray20") 
+
         self.gestor_empleados = GestorEmpleados()
         
-        self.grid_rowconfigure((0, 1, 2, 3), weight=1)
+        self.grid_rowconfigure((0, 1, 2, 3, 4, 5), weight=1)
         self.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(self, text="INICIAR SESIÓN", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, pady=(40, 20))
+        # Hacemos el frame del login semitransparente para ver el fondo
+        login_content_frame = ctk.CTkFrame(self, fg_color=("white", "transparent")) 
+        login_content_frame.grid(row=0, column=0, rowspan=6, sticky="nsew")
+        login_content_frame.grid_columnconfigure(0, weight=1)
+        login_content_frame.grid_rowconfigure((0, 1, 2, 3, 4, 5), weight=1)
 
-        ctk.CTkLabel(self, text="ID de Empleado:").grid(row=1, column=0, sticky="sw", padx=40)
-        self.id_entry = ctk.CTkEntry(self, width=200)
+
+        ctk.CTkLabel(login_content_frame, text="INICIAR SESIÓN", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, pady=(40, 20))
+
+        ctk.CTkLabel(login_content_frame, text="ID de Empleado:").grid(row=1, column=0, sticky="sw", padx=40)
+        self.id_entry = ctk.CTkEntry(login_content_frame, width=200)
         self.id_entry.grid(row=2, column=0, pady=(0, 10))
 
-        ctk.CTkLabel(self, text="Contraseña:").grid(row=3, column=0, sticky="sw", padx=40)
-        self.pass_entry = ctk.CTkEntry(self, width=200, show="*")
+        ctk.CTkLabel(login_content_frame, text="Contraseña:").grid(row=3, column=0, sticky="sw", padx=40)
+        self.pass_entry = ctk.CTkEntry(login_content_frame, width=200, show="*")
         self.pass_entry.grid(row=4, column=0, pady=(0, 20))
         self.pass_entry.bind('<Return>', lambda event: self.intentar_login())
         
-        ctk.CTkButton(self, text="Acceder", command=self.intentar_login).grid(row=5, column=0, pady=10)
+        ctk.CTkButton(login_content_frame, text="Acceder", command=self.intentar_login).grid(row=5, column=0, pady=10)
         
     def intentar_login(self):
         """Intenta autenticar al empleado y abrir la aplicación principal."""
@@ -903,7 +926,6 @@ class LoginFrame(ctk.CTk):
             app.mainloop()
         else:
             messagebox.showerror("Error", "ID o Contraseña incorrectos.")
-
 
 class EmpleadosFrame(ctk.CTkFrame):
     """Frame dedicado a la gestión CRUD de Empleados (Dar de alta/baja, Editar turno)."""
@@ -2824,6 +2846,27 @@ class App(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
         
+        # --- CONFIGURACIÓN DEL FONDO DE PANTALLA ---
+        try:
+            # 1. Cargar y redimensionar la imagen (El tamaño de la ventana es 1100x650)
+            self.bg_image_path = "imagengpcafe.jpg" # <--- RUTA DE TU IMAGEN
+            self.bg_image = Image.open(self.bg_image_path).resize((1100, 650)) 
+            self.bg_photo = ctk.CTkImage(self.bg_image, size=(1100, 650))
+            
+            # 2. Crear un Label que sirva de fondo
+            self.bg_label = ctk.CTkLabel(self, text="", image=self.bg_photo)
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew") # Cubre toda la ventana
+
+        except FileNotFoundError:
+            messagebox.showwarning("Error de Imagen", "No se encontró el archivo de imagen. Usando color sólido.")
+            self.bg_label = ctk.CTkLabel(self, text="", fg_color="gray20")
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        except Exception as e:
+            messagebox.showerror("Error", f"Error al cargar imagen de fondo: {e}")
+            self.bg_label = ctk.CTkLabel(self, text="", fg_color="gray20")
+            self.bg_label.grid(row=0, column=0, columnspan=2, sticky="nsew")
+
+
         # --- 1. Inicializar los Frames (Módulos) ---
         self.inventario_frame = InventarioFrame(self)
         self.ventas_frame = VentasTPVFrame(self, self.empleado_actual)
@@ -2832,12 +2875,13 @@ class App(ctk.CTk):
         self.clientes_frame = ClientesFrame(self) 
         self.current_frame = None 
 
-        # --- 2. Creación del Panel de Navegación Lateral ---
+        # --- 2. Creación del Panel de Navegación Lateral (Columna 0) ---
         self.navigation_frame = ctk.CTkFrame(self, corner_radius=0)
         self.navigation_frame.grid(row=0, column=0, sticky="nsew")
+        self.navigation_frame.lift() # Aseguramos que la barra de navegación esté sobre el fondo
         self.navigation_frame.grid_rowconfigure(8, weight=1)
 
-        ctk.CTkLabel(self.navigation_frame, text="GPCafé System",
+        ctk.CTkLabel(self.navigation_frame, text="Sistema GPCafé",
                      font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0, padx=20, pady=20)
 
         # Creación de BOTONES
@@ -2858,30 +2902,32 @@ class App(ctk.CTk):
         self.btn_ventas.grid(row=current_row, column=0, sticky="ew")
         current_row += 1
 
-        # 2c. Botón de Reportes (TODOS) <--- CAMBIO APLICADO AQUÍ
+        # 2c. Botón de Reportes (TODOS) 
         self.btn_reportes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                             text="📊 Reportes Diarios", anchor="w", command=lambda: self.select_frame_by_name("reportes"))
         self.btn_reportes.grid(row=current_row, column=0, sticky="ew")
         current_row += 1
         
-        # 2d. Botón de Gestión de Empleados (Solo Admin)
+        # 2d. Botón de GESTIÓN DE CLIENTES (TODOS)
+        self.btn_clientes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
+                                            text="👥 Gestión Clientes", anchor="w", command=lambda: self.select_frame_by_name("clientes"))
+        self.btn_clientes.grid(row=current_row, column=0, sticky="ew")
+        current_row += 1
+        
+        # 2e. Botón de Gestión de Empleados (Solo Admin)
         if self.es_administrador:
             self.btn_empleados = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                                 text="👤 Gestión Empleados", anchor="w", command=lambda: self.select_frame_by_name("empleados"))
             self.btn_empleados.grid(row=current_row, column=0, sticky="ew")
             current_row += 1
             
-        # 2e. Botón de GESTIÓN DE CLIENTES (TODOS)
-        self.btn_clientes = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
-                                            text="👥 Gestión Clientes", anchor="w", command=lambda: self.select_frame_by_name("clientes"))
-        self.btn_clientes.grid(row=current_row, column=0, sticky="ew")
-        current_row += 1
-        
+    
+            
         # 3. Botón de Cerrar Sesión
         self.btn_logout = ctk.CTkButton(self.navigation_frame, corner_radius=0, height=40, border_spacing=10,
                                          text="🚪 Cerrar Sesión", anchor="w", fg_color="gray60",
                                          command=self.logout)
-        self.btn_logout.grid(row=7, column=0, sticky="ew", pady=(20, 10))
+        self.btn_logout.grid(row=8, column=0, sticky="ew", pady=(20, 10))
 
 
         # Llamada de Inicialización Retrasada
@@ -2908,14 +2954,16 @@ class App(ctk.CTk):
         if hasattr(self, 'btn_empleados'):
             self.btn_empleados.configure(fg_color=("gray75", "gray25") if name == "empleados" else "transparent")
             
-        self.btn_reportes.configure(fg_color=("gray75", "gray25") if name == "reportes" else "transparent") # <--- YA NO NECESITA IF
+        if hasattr(self, 'btn_promociones'):
+            self.btn_promociones.configure(fg_color=("gray75", "gray25") if name == "promociones" else "transparent")
             
+        self.btn_reportes.configure(fg_color=("gray75", "gray25") if name == "reportes" else "transparent") 
         self.btn_ventas.configure(fg_color=("gray75", "gray25") if name == "ventas" else "transparent")
         self.btn_clientes.configure(fg_color=("gray75", "gray25") if name == "clientes" else "transparent") 
         
         if self.current_frame: self.current_frame.grid_forget()
-
-        # 2. Lógica de Frames
+        
+        # 2. Lógica de Frames y Acceso
         if name == "inventario":
             if not self.es_administrador: 
                 messagebox.showerror("Acceso Denegado", "No tienes permisos de administrador.")
@@ -2928,7 +2976,7 @@ class App(ctk.CTk):
             self.current_frame = self.ventas_frame
             self.ventas_frame.cargar_menu() 
             
-        elif name == "reportes": # <--- YA NO NECESITA RESTRICCIÓN DE ADMIN
+        elif name == "reportes": 
             self.current_frame = self.reportes_frame
             
         elif name == "empleados":
@@ -2938,6 +2986,14 @@ class App(ctk.CTk):
                 return
             self.current_frame = self.empleados_frame
             self.empleados_frame.cargar_empleados()
+
+        elif name == "promociones":
+            if not self.es_administrador: 
+                messagebox.showerror("Acceso Denegado", "No tienes permisos de administrador.")
+                self.select_frame_by_name("ventas")
+                return
+            self.current_frame = self.promociones_frame
+            # OMITIMOS .cargar_promociones() para evitar el error DB al inicio si la DB no fue borrada
             
         elif name == "clientes": 
             self.current_frame = self.clientes_frame
@@ -2945,8 +3001,10 @@ class App(ctk.CTk):
             
         else: 
              return
-            
+        
+        # Coloca el frame del módulo ENCIMA del fondo
         self.current_frame.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
+        self.current_frame.lift() # Asegura que esté en primer plano
 
 
 if __name__ == "__main__":
